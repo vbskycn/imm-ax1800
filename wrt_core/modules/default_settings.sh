@@ -14,6 +14,8 @@ fix_default_set() {
         local wifi_apply_line="    /usr/libexec/992_set-wifi-uci.sh --hotplug"
         local wifi_config_count
         local wifi_retry_count
+        local wifi_hotplug_inline_count
+        local wifi_hotplug_cmd_count
 
         if [[ ! -f "$wifi_detect_path" ]]; then
             echo "错误：VIKINGYFY owrt 缺少预期的 IEEE 802.11 热插拔脚本：$wifi_detect_path" >&2
@@ -22,25 +24,62 @@ fix_default_set() {
 
         wifi_config_count=$(grep -Ec '^[[:space:]]*/sbin/wifi config$' "$wifi_detect_path" || true)
         wifi_retry_count=$(grep -Ec '^[[:space:]]*ubus call network\.wireless retry$' "$wifi_detect_path" || true)
-        if [[ "$wifi_config_count" != "1" || "$wifi_retry_count" != "1" ]]; then
+        wifi_hotplug_inline_count=$(grep -Ec '^[[:space:]]*\[ "\$\{ACTION\}" = "add" \] && \[ -f /etc/board\.json \] && /sbin/wifi config --hotplug$' "$wifi_detect_path" || true)
+        wifi_hotplug_cmd_count=$(grep -Ec '^[[:space:]]*/sbin/wifi config --hotplug$' "$wifi_detect_path" || true)
+
+        if [[ "$wifi_config_count" == "1" && "$wifi_retry_count" == "1" ]]; then
+            # 兼容旧版两行热插拔流程（wifi config -> wireless retry）。
+            install -Dm755 "$BASE_PATH/files/uci-defaults/992_set-wifi-uci.sh" "$BUILD_DIR/package/base-files/files/usr/libexec/992_set-wifi-uci.sh"
+            rm -f "$wifi_defaults_path"
+
+            if ! grep -Fqx "$wifi_apply_line" "$wifi_detect_path"; then
+                sed -i '/^[[:space:]]*\/sbin\/wifi config$/a\    /usr/libexec/992_set-wifi-uci.sh --hotplug' "$wifi_detect_path"
+            fi
+
+            if ! awk -v apply="$wifi_apply_line" '
+                /^[[:space:]]*\/sbin\/wifi config$/ { config = NR }
+                index($0, apply) { hook = NR; hooks++ }
+                /^[[:space:]]*ubus call network\.wireless retry$/ { retry = NR }
+                END { exit !(config && hooks == 1 && retry && config < hook && hook < retry) }
+            ' "$wifi_detect_path"; then
+                echo "错误：VIKINGYFY Wi-Fi 初始化钩子没有位于配置生成与无线 retry 之间。" >&2
+                return 1
+            fi
+        elif [[ "$wifi_hotplug_inline_count" == "1" ]] || [[ "$wifi_config_count" == "1" && "$wifi_hotplug_cmd_count" == "1" ]]; then
+            # 适配新版单行 hotplug 流程：先生成配置、再注入默认值，最后由 --hotplug 触发无线 retry。
+            install -Dm755 "$BASE_PATH/files/uci-defaults/992_set-wifi-uci.sh" "$BUILD_DIR/package/base-files/files/usr/libexec/992_set-wifi-uci.sh"
+            rm -f "$wifi_defaults_path"
+
+            if [[ "$wifi_hotplug_inline_count" == "1" ]]; then
+                local tmp_detect
+                tmp_detect=$(mktemp) || return 1
+                awk '
+                    /^[[:space:]]*\[ "\$\{ACTION\}" = "add" \] && \[ -f \/etc\/board\.json \] && \/sbin\/wifi config --hotplug$/ {
+                        print "[ \"${ACTION}\" = \"add\" ] && [ -f /etc/board.json ] && {"
+                        print "    /sbin/wifi config"
+                        print "    /usr/libexec/992_set-wifi-uci.sh --hotplug"
+                        print "    /sbin/wifi config --hotplug"
+                        print "}"
+                        next
+                    }
+                    { print }
+                ' "$wifi_detect_path" >"$tmp_detect" && mv -f "$tmp_detect" "$wifi_detect_path" || {
+                    rm -f "$tmp_detect"
+                    return 1
+                }
+            fi
+
+            if ! awk -v apply="$wifi_apply_line" '
+                /^[[:space:]]*\/sbin\/wifi config$/ { config = NR; configs++ }
+                index($0, apply) { hook = NR; hooks++ }
+                /^[[:space:]]*\/sbin\/wifi config --hotplug$/ { hotplug = NR; hotplugs++ }
+                END { exit !(configs == 1 && hooks == 1 && hotplugs == 1 && config < hook && hook < hotplug) }
+            ' "$wifi_detect_path"; then
+                echo "错误：VIKINGYFY Wi-Fi 初始化钩子没有位于配置生成与 hotplug retry 之间。" >&2
+                return 1
+            fi
+        else
             echo "错误：VIKINGYFY owrt 的 IEEE 802.11 热插拔流程与预期不符，拒绝安装早期 Wi-Fi 默认值。" >&2
-            return 1
-        fi
-
-        install -Dm755 "$BASE_PATH/files/uci-defaults/992_set-wifi-uci.sh" "$BUILD_DIR/package/base-files/files/usr/libexec/992_set-wifi-uci.sh"
-        rm -f "$wifi_defaults_path"
-
-        if ! grep -Fqx "$wifi_apply_line" "$wifi_detect_path"; then
-            sed -i '/^[[:space:]]*\/sbin\/wifi config$/a\    /usr/libexec/992_set-wifi-uci.sh --hotplug' "$wifi_detect_path"
-        fi
-
-        if ! awk -v apply="$wifi_apply_line" '
-            /^[[:space:]]*\/sbin\/wifi config$/ { config = NR }
-            index($0, apply) { hook = NR; hooks++ }
-            /^[[:space:]]*ubus call network\.wireless retry$/ { retry = NR }
-            END { exit !(config && hooks == 1 && retry && config < hook && hook < retry) }
-        ' "$wifi_detect_path"; then
-            echo "错误：VIKINGYFY Wi-Fi 初始化钩子没有位于配置生成与无线 retry 之间。" >&2
             return 1
         fi
     else

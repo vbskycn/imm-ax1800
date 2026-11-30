@@ -54,7 +54,25 @@ fix_default_set
 check_install uci-defaults/992_set-wifi-uci.sh package/base-files/files/usr/libexec/992_set-wifi-uci.sh 755
 [[ ! -e "$BUILD_DIR/package/base-files/files/etc/uci-defaults/992_set-wifi-uci.sh" ]]
 [[ $(grep -Fc '/usr/libexec/992_set-wifi-uci.sh --hotplug' "$HOTPLUG") == 1 ]]
-echo "PASS: owrt uses one executable libexec hook and removes the legacy hook"
+echo "PASS: owrt legacy hotplug uses one executable libexec hook and removes the legacy hook"
+
+printf '#!/bin/sh\n\n[ "${ACTION}" = "add" ] && [ -f /etc/board.json ] && /sbin/wifi config --hotplug\n' >"$HOTPLUG"
+fix_default_set
+fix_default_set
+check_install uci-defaults/992_set-wifi-uci.sh package/base-files/files/usr/libexec/992_set-wifi-uci.sh 755
+[[ ! -e "$BUILD_DIR/package/base-files/files/etc/uci-defaults/992_set-wifi-uci.sh" ]]
+[[ $(grep -Fc '/usr/libexec/992_set-wifi-uci.sh --hotplug' "$HOTPLUG") == 1 ]]
+[[ $(grep -Ec '^[[:space:]]*/sbin/wifi config$' "$HOTPLUG") == 1 ]]
+[[ $(grep -Ec '^[[:space:]]*/sbin/wifi config --hotplug$' "$HOTPLUG") == 1 ]]
+echo "PASS: owrt inline --hotplug flow expands idempotently around libexec hook"
+
+printf '#!/bin/sh\necho unexpected\n' >"$HOTPLUG"
+if fix_default_set >"$WORK/unexpected-hotplug.log" 2>&1; then
+    echo "FAIL: unexpected hotplug script accepted" >&2
+    exit 1
+fi
+grep -q '热插拔流程与预期不符' "$WORK/unexpected-hotplug.log"
+echo "PASS: unexpected owrt hotplug script is rejected"
 
 mkdir "$WORK/core"
 cp -a "$BASE_PATH/modules" "$WORK/core/modules"

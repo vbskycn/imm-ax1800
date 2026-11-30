@@ -31,7 +31,8 @@ configure_wifi() {
 		if [ "$now_encryption" = "$encryption" ] && [ "$now_key" = "$key" ]; then
 			if [ "$now_ssid" = "OWRT" ]; then
 				use_local_defaults=1
-			elif [ "$(uci -q get router-tool.radio${radio}.defaults_done)" = "1" ]; then
+			else
+				# 新版 mac80211.uc 直接生成 <hostname>-<Vendor>-<band> 出厂 SSID，不再写 router-tool 标记。
 				local default_hostname=$(uci -q get system.@system[0].hostname)
 				local board_vendor=$(printf '%s\n' "${board_name%%,*}" | awk '{ print toupper(substr($0, 1, 1)) substr($0, 2) }')
 				default_hostname=${default_hostname:-"OWRT"}
@@ -39,7 +40,11 @@ configure_wifi() {
 					"$default_hostname-$board_vendor-2.4G"|\
 					"$default_hostname-$board_vendor-5.2G"|\
 					"$default_hostname-$board_vendor-5.8G"|\
-					"$default_hostname-$board_vendor-6G")
+					"$default_hostname-$board_vendor-6G"|\
+					"OWRT-$board_vendor-2.4G"|\
+					"OWRT-$board_vendor-5.2G"|\
+					"OWRT-$board_vendor-5.8G"|\
+					"OWRT-$board_vendor-6G")
 						use_local_defaults=1
 						;;
 				esac
@@ -236,6 +241,7 @@ esac
 if [ "$hotplug_mode" = "1" ]; then
 	if [ "$wifi_config_changed" = "1" ]; then
 		uci commit wireless
+		ubus call service event '{"type":"config.change","data":{"package":"wireless"}}' >/dev/null 2>&1 || true
 	fi
 else
 	uci commit wireless
