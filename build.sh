@@ -266,6 +266,4 @@ mkdir -p "$FIRMWARE_DIR"
 find "$TARGET_DIR" -type f \( -name "*.bin" -o -name "*.manifest" -o -name "*efi.img.gz" -o -name "*.itb" -o -name "*.fip" -o -name "*.ubi" -o -name "*rootfs.tar.gz" \) -exec cp -f {} "$FIRMWARE_DIR/" \;
 \rm -f "$BASE_PATH/../firmware/Packages.manifest" 2>/dev/null
 
-if [[ -d action_build ]]; then
-    make clean
-fi
+# 不在此执行 make clean：CI 后续步骤（如 Release WRT 的 Package Kmods）仍需读取 bin/ 下的 kmod 包。

@@ -20,8 +20,8 @@ sudo bash -c 'bash <(curl -sL https://build-scripts.immortalwrt.org/init_build_e
 ## 3. 获取源码
 
 ```bash
-git clone https://github.com/ZqinKing/wrt_release.git
-cd wrt_release
+git clone https://github.com/vbskycn/imm-ax1800.git
+cd imm-ax1800
 ```
 
 ## 4. 编译用法
@@ -72,7 +72,8 @@ GitHub Actions 的手动构建也提供 `add_fragments` 与 `remove_fragments` �
 | 京东云 | 百里 / AX6000 | `jdcloud_ax6000_immwrt` |
 | 阿里云 | AP8220 | `aliyun_ap8220_immwrt` |
 | 阿里云 | AP8220 - LiBwrt | `aliyun_ap8220_libwrt` |
-| Linksys | MX4200v1、MX4200v2、MX4300 | `linksys_mx4x00_libwrt` |
+| Linksys | MX4200v1、MX4200v2、MX4300 | `linksys_mx4x00_immwrt` |
+| Linksys | MX4200v1、MX4200v2、MX4300 - LiBwrt | `linksys_mx4x00_libwrt` |
 | Link | NN6000v2 | `link_nn6000v2_immwrt` |
 | 奇虎 | 360v6 | `qihoo_360v6_immwrt` |
 | 红米 | AX5 | `redmi_ax5_immwrt` |
@@ -87,6 +88,8 @@ GitHub Actions 的手动构建也提供 `add_fragments` 与 `remove_fragments` �
 | SuperGateway | S20M | `supergateway_s20m_immwrt` |
 | Nokia | XG-040G-MD UBI | `nokia_040g_immwrt` |
 | x86 | X64 | `x64_immwrt` |
+
+> **京东云亚瑟 AX1800 Pro（`jdcloud_re-ss-01`）说明**：在 `jdcloud_ipq60xx_immwrt` 与 `jdcloud_ipq60xx_libwrt` 中，已针对该机型默认内置 `luci-app-nikki`（Mihomo 内核）、`luci-app-openclash`、`luci-app-passwall`、`luci-app-frpc`、`luci-app-lucky`、`luci-app-adguardhome`（含 `adguardhome` 二进制）及 `luci-app-dockerman`（Docker）。由于 PassWall、Nikki 与 OpenClash 同属透明代理，建议刷机后同一时间仅启用其中之一，避免防火墙规则、DNS 端口或内存冲突。
 
 示例：
 

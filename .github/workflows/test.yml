@@ -1,0 +1,87 @@
+name: Test Build Scripts
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "build.sh"
+      - "wrt_core/**"
+      - "tests/**"
+      - ".github/workflows/build_wrt.yml"
+      - ".github/workflows/release_wrt.yml"
+      - ".github/workflows/test.yml"
+  pull_request:
+    paths:
+      - "build.sh"
+      - "wrt_core/**"
+      - "tests/**"
+      - ".github/workflows/build_wrt.yml"
+      - ".github/workflows/release_wrt.yml"
+      - ".github/workflows/test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-build-scripts-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.0
+
+      - name: Check Shell Syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t scripts < <(find build.sh wrt_core tests -type f -name '*.sh' | LC_ALL=C sort)
+          for script in "${scripts[@]}"; do
+            bash -n "$script"
+          done
+          echo "PASS: bash -n checked ${#scripts[@]} shell scripts"
+
+      - name: Check Workflow Device Lists
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$(
+            for ini in wrt_core/compilecfg/*.ini; do
+              dev=$(basename "$ini" .ini)
+              [[ -f "wrt_core/deconfig/$dev.config" ]] && printf '%s\n' "$dev"
+            done | LC_ALL=C sort
+          )
+          for wf in .github/workflows/build_wrt.yml .github/workflows/release_wrt.yml; do
+            actual=$(
+              awk '
+                /^[[:space:]]*options:[[:space:]]*$/ { in_opts=1; next }
+                in_opts && /^[[:space:]]*-[[:space:]]+/ {
+                  sub(/^[[:space:]]*-[[:space:]]+/, "")
+                  print
+                  next
+                }
+                in_opts { exit }
+              ' "$wf" | LC_ALL=C sort
+            )
+            if [[ "$actual" != "$expected" ]]; then
+              echo "FAIL: device list mismatch in $wf" >&2
+              diff -u <(printf '%s\n' "$expected") <(printf '%s\n' "$actual") >&2 || true
+              exit 1
+            fi
+          done
+          echo "PASS: workflow model options match compilecfg/deconfig pairs"
+
+      - name: Run Offline Regression Tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tests/build_config.sh
+          bash tests/ci_preclone.sh
+          bash tests/feed_sync.sh
+          bash tests/repo_safety.sh
+          bash tests/runtime_files.sh
